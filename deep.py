@@ -19,7 +19,6 @@ WIKIS = {
         "Benjamin Grimm (Earth-616)", "Bruce Banner (Earth-616)", "Loki Laufeyson (Earth-616)",
         "Wanda Maximoff (Earth-616)", "Vision (Earth-616)", "Scott Summers (Earth-616)"]),
 }
-HEADINGS = ("trivia", "tips", "tips & tricks", "tips and tricks")
 
 
 class Bullets(HTMLParser):
@@ -43,7 +42,7 @@ class Bullets(HTMLParser):
         if tag in ("h2", "h3", "h4") and self.head:
             level, words = self.head
             name = "".join(words).replace("[edit]", "").strip().lower()
-            if name in HEADINGS:
+            if name.startswith(("trivia", "tips")):
                 self.on, self.level = True, level
             elif level <= self.level:
                 self.on, self.level = False, 9
