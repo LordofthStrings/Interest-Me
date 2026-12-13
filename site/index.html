@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Interest Me">
+<title>Interest Me</title>
+<style>
+:root{--bg:#eef0f6;--card:#fff;--fg:#171a2b;--mute:#585e78;--line:#d9dcea}
+@media (prefers-color-scheme:dark){:root{--bg:#0e101a;--card:#181b2a;--fg:#eceef8;--mute:#a3a9c4;--line:#2b2f45;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.5 system-ui,sans-serif}
+.wrap{max-width:520px;margin:0 auto;padding:12px 16px 40px}
+nav,form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button,input{font:inherit;font-size:16px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:99px;padding:8px 14px}
+button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+input{flex:1;min-width:0}
+article{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;overflow-wrap:anywhere}
+h2{font-size:21px;line-height:1.25;margin:4px 0 8px}
+small,a,summary{color:var(--mute);font-size:14px}
+img,iframe{display:block;width:100%;border:0;border-radius:12px;margin:8px 0}
+iframe{aspect-ratio:16/9}
+.body{white-space:pre-line}
+</style>
+</head>
+<body>
+<div class="wrap">
+<form id="add"><input id="topic" placeholder="Add a topic" aria-label="Add a topic"><button>Add</button></form>
+<nav id="tabs" aria-label="Topics"></nav>
+<main id="feed"><p>Loading…</p></main>
+<p><button id="more" type="button">Show more</button> <button id="drop" type="button" hidden>Remove this topic</button></p>
+</div>
+<script>
+let news=[],wiki=[],pick="Everything",shown=15;
+let mine=[];try{mine=JSON.parse(localStorage.topics)||[]}catch{}
+const $=id=>document.getElementById(id);
+const el=(tag,props={})=>Object.assign(document.createElement(tag),props);
+const save=()=>{try{localStorage.topics=JSON.stringify(mine)}catch{}};
+
+async function loadWiki(topic){
+  const base="https://en.wikipedia.org/w/api.php?format=json&origin=*&action=query&generator=search&gsrlimit=10&prop=extracts|info&inprop=url&exintro&explaintext&exlimit=10&gsrsearch="+encodeURIComponent(topic);
+  try{
+    let d=await(await fetch(base+"&gsroffset="+Math.floor(Math.random()*30))).json();
+    if(!d.query)d=await(await fetch(base)).json();
+    wiki.push(...Object.values(d.query?.pages||{}).filter(p=>p.extract).map(p=>({topic,title:p.title,text:p.extract.slice(0,600),link:p.fullurl})));
+  }catch{}
+}
+
+function card(i){
+  const a=el("article");
+  a.append(el("small",{textContent:i.topic+(i.time?" · "+new Date(i.time*1000).toLocaleDateString():" · Wikipedia")}),el("h2",{textContent:i.title}));
+  if(i.image){
+    const img=el("img",{src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
+    if(i.video){
+      const play=el("button",{textContent:"▶ Play here"});
+      play.onclick=()=>{img.replaceWith(el("iframe",{src:"https://www.youtube-nocookie.com/embed/"+i.video+"?autoplay=1&rel=0",allow:"autoplay; fullscreen; encrypted-media",title:i.title}));play.remove()};
+      a.append(play);
+    }
+  }
+  if(i.link){a.append(el("p",{textContent:i.text}),el("a",{href:i.link,textContent:"Go deeper",target:"_blank",rel:"noopener"}))}
+  else if(i.text){
+    const d=el("details");d.append(el("summary",{textContent:"Read it here"}),el("p",{className:"body",textContent:i.text}));a.append(d);
+  }
+  return a;
+}
+
+function draw(){
+  const names=["Everything",...new Set([...news.map(i=>i.topic),...mine])];
+  $("tabs").replaceChildren(...names.map(n=>{
+    const b=el("button",{textContent:n,type:"button"});b.setAttribute("aria-pressed",n===pick);
+    b.onclick=()=>{pick=n;shown=15;draw();scrollTo(0,0)};return b;
+  }));
+  // newest news first, with a wiki card after every third one
+  const n=news.filter(i=>pick==="Everything"||i.topic===pick),w=wiki.filter(i=>pick==="Everything"||i.topic===pick);
+  const list=[];let k=0;
+  n.forEach((x,j)=>{list.push(x);if(j%3===2&&w[k])list.push(w[k++])});
+  list.push(...w.slice(k));
+  $("feed").replaceChildren(...(list.length?list.slice(0,shown).map(card):[el("p",{textContent:"Nothing here yet."})]));
+  $("more").hidden=list.length<=shown;
+  $("drop").hidden=!mine.includes(pick);
+}
+
+$("add").onsubmit=async e=>{
+  e.preventDefault();const t=$("topic").value.trim();if(!t)return;
+  $("topic").value="";if(!mine.includes(t)){mine.push(t);save();await loadWiki(t)}
+  pick=t;shown=15;draw();
+};
+$("more").onclick=()=>{shown+=15;draw()};
+$("drop").onclick=()=>{mine=mine.filter(t=>t!==pick);wiki=wiki.filter(i=>i.topic!==pick);save();pick="Everything";draw()};
+
+(async()=>{
+  try{news=await(await fetch("feed.json",{cache:"no-store"})).json()}catch{}
+  draw();
+  await Promise.all(mine.map(loadWiki));
+  draw();
+})();
+</script>
+</body>
+</html>
