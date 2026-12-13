@@ -69,6 +69,14 @@ def previous(topic):
         return []
 
 
+def extra_topics():
+    """Topics listed in topics.txt, using the built-in spelling where one exists."""
+    known = {t.lower(): t for t in [*STEAM, *YOUTUBE, *MEMES, *WIKIS]}
+    with open("topics.txt") as f:
+        lines = [x.strip() for x in f if x.strip() and not x.startswith("#")]
+    return [known.get(x.lower(), x) for x in lines]
+
+
 items = []
 for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
     for topic, key in table.items():
@@ -78,6 +86,9 @@ for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
             print(topic, len(got))
         except Exception as err:
             print(f"::warning::{topic} failed: {err}")
+extras = [t for t in extra_topics() if t not in MEMES]
+for t in extras:
+    MEMES[t] = t.lower() + " memes"
 for topic, tag in MEMES.items():
     try:
         got = list(memes(topic, tag))
@@ -86,7 +97,7 @@ for topic, tag in MEMES.items():
         got = previous(topic)
         print(f"::warning::{topic} memes failed: {err}")
     items += got
-for topic in WIKIS:
+for topic in dict.fromkeys([*STEAM, *YOUTUBE, *extras]):
     got = deep(topic)
     print(topic, "deep", len(got))
     items += got

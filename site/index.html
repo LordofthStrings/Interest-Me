@@ -27,6 +27,7 @@ iframe{aspect-ratio:16/9}
 <div class="wrap">
 <form id="add"><input id="topic" placeholder="Add a topic" aria-label="Add a topic"><button>Add</button></form>
 <nav id="tabs" aria-label="Topics"></nav>
+<p id="hint" hidden><small>This topic only has Wikipedia cards so far. To get memes and deep cuts, add its name on its own line in <a href="https://github.com/LordofthStrings/Interest-Me/edit/main/topics.txt" target="_blank" rel="noopener">your topic list</a>, then tap Commit changes.</small></p>
 <main id="feed"><p>Loading…</p></main>
 <p><button id="more" type="button">Show more</button> <button id="drop" type="button" hidden>Remove this topic</button></p>
 </div>
@@ -66,13 +67,14 @@ function card(i){
 }
 
 function draw(){
-  const names=["Everything",...new Set([...news.map(i=>i.topic),...mine])];
+  const listed=[...new Set(news.map(i=>i.topic))];
+  const names=["Everything",...listed,...mine.filter(t=>!listed.some(l=>l.toLowerCase()===t.toLowerCase()))];
   $("tabs").replaceChildren(...names.map(n=>{
     const b=el("button",{textContent:n,type:"button"});b.setAttribute("aria-pressed",n===pick);
     b.onclick=()=>{pick=n;shown=15;draw();scrollTo(0,0)};return b;
   }));
   // take turns: meme, news, meme, Wikipedia
-  const want=i=>pick==="Everything"||i.topic===pick;
+  const want=i=>pick==="Everything"||i.topic.toLowerCase()===pick.toLowerCase();
   const m=news.filter(i=>i.kind==="meme"&&want(i)),n=news.filter(i=>!i.kind&&want(i)),w=[...news.filter(i=>i.kind==="deep"&&want(i)).sort(()=>Math.random()-.5),...wiki.filter(want)];
   const list=[];
   for(let k=0;k<Math.max(m.length,n.length*2,w.length*2);k++){
@@ -82,7 +84,8 @@ function draw(){
   }
   $("feed").replaceChildren(...(list.length?list.slice(0,shown).map(card):[el("p",{textContent:"Nothing here yet."})]));
   $("more").hidden=list.length<=shown;
-  $("drop").hidden=!mine.includes(pick);
+  $("drop").hidden=!mine.some(t=>t.toLowerCase()===pick.toLowerCase());
+  $("hint").hidden=pick==="Everything"||listed.some(l=>l.toLowerCase()===pick.toLowerCase());
 }
 
 $("add").onsubmit=async e=>{
@@ -91,7 +94,7 @@ $("add").onsubmit=async e=>{
   pick=t;shown=15;draw();
 };
 $("more").onclick=()=>{shown+=15;draw()};
-$("drop").onclick=()=>{mine=mine.filter(t=>t!==pick);wiki=wiki.filter(i=>i.topic!==pick);save();pick="Everything";draw()};
+$("drop").onclick=()=>{mine=mine.filter(t=>t.toLowerCase()!==pick.toLowerCase());wiki=wiki.filter(i=>i.topic.toLowerCase()!==pick.toLowerCase());save();pick="Everything";draw()};
 
 (async()=>{
   try{news=await(await fetch("feed.json",{cache:"no-store"})).json()}catch{}

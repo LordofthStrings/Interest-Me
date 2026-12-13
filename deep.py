@@ -18,6 +18,10 @@ WIKIS = {
         "Max Eisenhardt (Earth-616)", "Charles Xavier (Earth-616)", "Norrin Radd (Earth-616)",
         "Benjamin Grimm (Earth-616)", "Bruce Banner (Earth-616)", "Loki Laufeyson (Earth-616)",
         "Wanda Maximoff (Earth-616)", "Vision (Earth-616)", "Scott Summers (Earth-616)"]),
+    "Star Wars": ("https://starwars.fandom.com/api.php", "https://starwars.fandom.com/wiki/", [
+        "Darth Vader", "Anakin Skywalker", "Luke Skywalker", "Yoda", "Darth Sidious", "Boba Fett", "Ahsoka Tano",
+        "Thrawn", "Maul", "Chewbacca", "Han Solo", "Obi-Wan Kenobi", "R2-D2", "Lightsaber", "Millennium Falcon",
+        "Death Star", "Tatooine", "Mandalorian"]),
 }
 
 
@@ -26,11 +30,13 @@ class Bullets(HTMLParser):
     def __init__(self):
         super().__init__()
         self.on, self.level, self.head, self.items, self.depth, self.skip = False, 9, None, [], 0, 0
+        self.para = False
 
     def handle_starttag(self, tag, attrs):
         if tag in ("h2", "h3", "h4"):
             self.head = (int(tag[1]), [])
-        elif tag == "li" and self.on:
+        elif self.on and (tag == "li" or (tag == "p" and not self.depth)):
+            self.para = tag == "p"
             self.depth += 1
             if self.depth == 1:
                 self.items.append("")
@@ -42,12 +48,13 @@ class Bullets(HTMLParser):
         if tag in ("h2", "h3", "h4") and self.head:
             level, words = self.head
             name = "".join(words).replace("[edit]", "").strip().lower()
-            if name.startswith(("trivia", "tips")):
+            if name.startswith(("trivia", "tips", "behind the scenes")):
                 self.on, self.level = True, level
             elif level <= self.level:
                 self.on, self.level = False, 9
             self.head = None
-        elif tag == "li" and self.depth:
+        elif self.depth and (tag == "li" or (tag == "p" and self.para)):
+            self.para = False
             self.depth -= 1
         elif self.skip and tag == self.stack:
             self.skip -= 1
@@ -68,16 +75,30 @@ def bullets(page_html):
     return [t for t in tidy if 60 <= len(t) <= 500]
 
 
+def ask(api, **query):
+    query = urllib.parse.urlencode({**query, "format": "json", "formatversion": 2})
+    req = urllib.request.Request(api + "?" + query, headers={"User-Agent": "interest-me feed"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def lookup(topic):
+    """For a topic with no hand-picked wiki, try the Fandom wiki of the same name."""
+    base = "https://" + re.sub(r"[^a-z0-9]", "", topic.lower()) + ".fandom.com"
+    hits = ask(base + "/api.php", action="query", list="search", srsearch="trivia", srlimit=50)
+    return base + "/api.php", base + "/wiki/", [h["title"] for h in hits["query"]["search"]]
+
+
 def deep(topic, want=12):
-    api, base, pages = WIKIS[topic]
+    try:
+        api, base, pages = WIKIS.get(topic) or lookup(topic)
+    except Exception as err:
+        print(topic, "has no wiki I can find:", err)
+        return []
     found, errors = [], 0
     for name in random.sample(pages, len(pages)):
-        query = urllib.parse.urlencode({"action": "parse", "page": name, "prop": "text",
-                                        "redirects": 1, "format": "json", "formatversion": 2})
         try:
-            req = urllib.request.Request(api + "?" + query, headers={"User-Agent": "interest-me feed"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                page = json.load(r)["parse"]["text"]
+            page = ask(api, action="parse", page=name, prop="text", redirects=1)["parse"]["text"]
         except Exception as err:
             errors += 1
             print(topic, "skipped", name, err)
