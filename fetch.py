@@ -1,10 +1,10 @@
 """Collects official news and videos into site/feed.json. No comments are ever pulled in."""
-import html, json, re, sys, time, urllib.request
+import html, json, os, re, sys, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
 STEAM = {"Warframe": 230410, "Destiny": 1085660}
 YOUTUBE = {"Marvel": "UCvC4D8onUfXzvjTOM-dBfEA"}
-MEMES = {"Warframe": "Memeframe", "Destiny": "destinymemes", "Marvel": "marvelmemes"}
+MEMES = {"Warframe": "warframe memes", "Destiny": "destiny memes", "Marvel": "marvel memes"}
 LIVE = "https://lordofthstrings.github.io/Interest-Me/feed.json"
 IMG_HOST = "https://clan.cloudflare.steamstatic.com/images"
 
@@ -46,20 +46,18 @@ def youtube(topic, channel):
                "time": int(time.mktime(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S")))}
 
 
-def memes(topic, sub):
-    """Picture posts from Reddit's public RSS feed. Comments are not part of it."""
-    ns = {"a": "http://www.w3.org/2005/Atom"}
-    time.sleep(20)  # Reddit turns away requests that come too fast
-    root = ET.fromstring(get(f"https://www.reddit.com/r/{sub}/top/.rss?t=week&limit=40"))
-    for e in root.findall("a:entry", ns):
-        body = html.unescape(e.findtext("a:content", "", ns))
-        m = re.search(r'https://i\.redd\.it/[\w-]+\.(?:png|jpe?g|gif|webp)', body)
-        if not m:
-            continue
-        stamp = (e.findtext("a:published", namespaces=ns) or e.findtext("a:updated", namespaces=ns))[:19]
-        yield {"topic": topic, "kind": "meme", "title": e.findtext("a:title", namespaces=ns),
-               "by": e.findtext("a:author/a:name", "", ns).lstrip("/"), "from": "r/" + sub, "image": m.group(0),
-               "time": int(time.mktime(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S")))}
+def memes(topic, tag):
+    """Picture posts from Tumblr's official tag search. Only the picture and poster are kept."""
+    query = urllib.parse.urlencode({"tag": tag, "api_key": os.environ["TUMBLR_KEY"]})
+    for post in json.loads(get("https://api.tumblr.com/v2/tagged?" + query))["response"]:
+        if post.get("photos"):
+            image = post["photos"][0]["original_size"]["url"]
+        else:
+            m = re.search(r'<img[^>]+src="(https://[^"]+)"', post.get("body", ""))
+            image = m.group(1) if m else None
+        if image:
+            yield {"topic": topic, "kind": "meme", "title": "", "by": post["blog_name"], "from": "Tumblr",
+                   "image": image, "time": post["timestamp"]}
 
 
 def previous(topic):
@@ -79,9 +77,9 @@ for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
             print(topic, len(got))
         except Exception as err:
             print(f"::warning::{topic} failed: {err}")
-for topic, sub in MEMES.items():
+for topic, tag in MEMES.items():
     try:
-        got = list(memes(topic, sub))
+        got = list(memes(topic, tag))
         print(topic, "memes", len(got))
     except Exception as err:
         got = previous(topic)

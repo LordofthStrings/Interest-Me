@@ -49,7 +49,7 @@ async function loadWiki(topic){
 function card(i){
   const a=el("article");
   const meta=i.kind==="meme"?"Meme by "+i.by+" in "+i.from:i.time?new Date(i.time*1000).toLocaleDateString():"Wikipedia";
-  a.append(el("small",{textContent:i.topic+" · "+meta}),el("h2",{textContent:i.title}));
+  a.append(el("small",{textContent:i.topic+" · "+meta}),el("h2",{textContent:i.title,hidden:!i.title}));
   if(i.image){
     const img=el("img",{referrerPolicy:"no-referrer",src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
     if(i.video){

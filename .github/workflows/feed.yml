@@ -20,6 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 fetch.py
+        env:
+          TUMBLR_KEY: ${{ secrets.TUMBLR_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
