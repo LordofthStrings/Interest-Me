@@ -1,6 +1,7 @@
 """Collects official news and videos into site/feed.json. No comments are ever pulled in."""
 import html, json, os, re, sys, time, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
+from deep import WIKIS, deep
 
 STEAM = {"Warframe": 230410, "Destiny": 1085660}
 YOUTUBE = {"Marvel": "UCvC4D8onUfXzvjTOM-dBfEA"}
@@ -84,6 +85,10 @@ for topic, tag in MEMES.items():
     except Exception as err:
         got = previous(topic)
         print(f"::warning::{topic} memes failed: {err}")
+    items += got
+for topic in WIKIS:
+    got = deep(topic)
+    print(topic, "deep", len(got))
     items += got
 if not items:
     sys.exit("Nothing came through, keeping the last published feed.")

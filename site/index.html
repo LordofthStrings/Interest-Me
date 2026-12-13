@@ -48,7 +48,7 @@ async function loadWiki(topic){
 
 function card(i){
   const a=el("article");
-  const meta=i.kind==="meme"?"Meme by "+i.by+" in "+i.from:i.time?new Date(i.time*1000).toLocaleDateString():"Wikipedia";
+  const meta=i.kind==="meme"?"Meme by "+i.by+" in "+i.from:i.kind==="deep"?"Deep cut":i.time?new Date(i.time*1000).toLocaleDateString():"Wikipedia";
   a.append(el("small",{textContent:i.topic+" · "+meta}),el("h2",{textContent:i.title,hidden:!i.title}));
   if(i.image){
     const img=el("img",{referrerPolicy:"no-referrer",src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
@@ -73,7 +73,7 @@ function draw(){
   }));
   // take turns: meme, news, meme, Wikipedia
   const want=i=>pick==="Everything"||i.topic===pick;
-  const m=news.filter(i=>i.kind==="meme"&&want(i)),n=news.filter(i=>i.kind!=="meme"&&want(i)),w=wiki.filter(want);
+  const m=news.filter(i=>i.kind==="meme"&&want(i)),n=news.filter(i=>!i.kind&&want(i)),w=[...news.filter(i=>i.kind==="deep"&&want(i)).sort(()=>Math.random()-.5),...wiki.filter(want)];
   const list=[];
   for(let k=0;k<Math.max(m.length,n.length*2,w.length*2);k++){
     if(m[k])list.push(m[k]);
