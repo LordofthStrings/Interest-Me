@@ -4,6 +4,8 @@ import xml.etree.ElementTree as ET
 
 STEAM = {"Warframe": 230410, "Destiny": 1085660}
 YOUTUBE = {"Marvel": "UCvC4D8onUfXzvjTOM-dBfEA"}
+MEMES = {"Warframe": "Memeframe", "Destiny": "destinymemes", "Marvel": "marvelmemes"}
+LIVE = "https://lordofthstrings.github.io/Interest-Me/feed.json"
 IMG_HOST = "https://clan.cloudflare.steamstatic.com/images"
 
 
@@ -44,6 +46,30 @@ def youtube(topic, channel):
                "time": int(time.mktime(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S")))}
 
 
+def memes(topic, sub):
+    """Picture posts from Reddit's public RSS feed. Comments are not part of it."""
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    time.sleep(20)  # Reddit turns away requests that come too fast
+    root = ET.fromstring(get(f"https://www.reddit.com/r/{sub}/top/.rss?t=week&limit=40"))
+    for e in root.findall("a:entry", ns):
+        body = html.unescape(e.findtext("a:content", "", ns))
+        m = re.search(r'https://i\.redd\.it/[\w-]+\.(?:png|jpe?g|gif|webp)', body)
+        if not m:
+            continue
+        stamp = (e.findtext("a:published", namespaces=ns) or e.findtext("a:updated", namespaces=ns))[:19]
+        yield {"topic": topic, "kind": "meme", "title": e.findtext("a:title", namespaces=ns),
+               "by": e.findtext("a:author/a:name", "", ns).lstrip("/"), "from": "r/" + sub, "image": m.group(0),
+               "time": int(time.mktime(time.strptime(stamp, "%Y-%m-%dT%H:%M:%S")))}
+
+
+def previous(topic):
+    """The memes already on the live page, used when Reddit says no this time."""
+    try:
+        return [i for i in json.loads(get(LIVE)) if i.get("kind") == "meme" and i["topic"] == topic]
+    except Exception:
+        return []
+
+
 items = []
 for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
     for topic, key in table.items():
@@ -53,6 +79,14 @@ for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
             print(topic, len(got))
         except Exception as err:
             print(f"::warning::{topic} failed: {err}")
+for topic, sub in MEMES.items():
+    try:
+        got = list(memes(topic, sub))
+        print(topic, "memes", len(got))
+    except Exception as err:
+        got = previous(topic)
+        print(f"::warning::{topic} memes failed: {err}")
+    items += got
 if not items:
     sys.exit("Nothing came through, keeping the last published feed.")
 items.sort(key=lambda i: i["time"], reverse=True)

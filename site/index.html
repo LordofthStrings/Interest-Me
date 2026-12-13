@@ -48,9 +48,10 @@ async function loadWiki(topic){
 
 function card(i){
   const a=el("article");
-  a.append(el("small",{textContent:i.topic+(i.time?" · "+new Date(i.time*1000).toLocaleDateString():" · Wikipedia")}),el("h2",{textContent:i.title}));
+  const meta=i.kind==="meme"?"Meme by "+i.by+" in "+i.from:i.time?new Date(i.time*1000).toLocaleDateString():"Wikipedia";
+  a.append(el("small",{textContent:i.topic+" · "+meta}),el("h2",{textContent:i.title}));
   if(i.image){
-    const img=el("img",{src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
+    const img=el("img",{referrerPolicy:"no-referrer",src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
     if(i.video){
       const play=el("button",{textContent:"▶ Play here"});
       play.onclick=()=>{img.replaceWith(el("iframe",{src:"https://www.youtube-nocookie.com/embed/"+i.video+"?autoplay=1&rel=0",allow:"autoplay; fullscreen; encrypted-media",title:i.title}));play.remove()};
@@ -70,11 +71,15 @@ function draw(){
     const b=el("button",{textContent:n,type:"button"});b.setAttribute("aria-pressed",n===pick);
     b.onclick=()=>{pick=n;shown=15;draw();scrollTo(0,0)};return b;
   }));
-  // newest news first, with a wiki card after every third one
-  const n=news.filter(i=>pick==="Everything"||i.topic===pick),w=wiki.filter(i=>pick==="Everything"||i.topic===pick);
-  const list=[];let k=0;
-  n.forEach((x,j)=>{list.push(x);if(j%3===2&&w[k])list.push(w[k++])});
-  list.push(...w.slice(k));
+  // take turns: meme, news, meme, Wikipedia
+  const want=i=>pick==="Everything"||i.topic===pick;
+  const m=news.filter(i=>i.kind==="meme"&&want(i)),n=news.filter(i=>i.kind!=="meme"&&want(i)),w=wiki.filter(want);
+  const list=[];
+  for(let k=0;k<Math.max(m.length,n.length*2,w.length*2);k++){
+    if(m[k])list.push(m[k]);
+    const other=k%2?w[(k-1)/2]:n[k/2];
+    if(other)list.push(other);
+  }
   $("feed").replaceChildren(...(list.length?list.slice(0,shown).map(card):[el("p",{textContent:"Nothing here yet."})]));
   $("more").hidden=list.length<=shown;
   $("drop").hidden=!mine.includes(pick);
