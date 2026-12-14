@@ -4,8 +4,7 @@ import xml.etree.ElementTree as ET
 from deep import WIKIS, deep
 
 STEAM = {"Warframe": 230410, "Destiny": 1085660}
-YOUTUBE = {"Marvel": "UCvC4D8onUfXzvjTOM-dBfEA"}
-MEMES = {"Warframe": "warframe memes", "Destiny": "destiny memes", "Marvel": "marvel memes"}
+YOUTUBE = {"Marvel": "UCvC4D8onUfXzvjTOM-dBfEA", "Star Wars": "UCZGYJFUizSax-yElQaFDp5Q"}
 LIVE = "https://lordofthstrings.github.io/Interest-Me/feed.json"
 IMG_HOST = "https://clan.cloudflare.steamstatic.com/images"
 
@@ -62,47 +61,61 @@ def memes(topic, tag):
 
 
 def previous(topic):
-    """The memes already on the live page, used when Reddit says no this time."""
+    """The memes already on the live page, used when Tumblr fails this time."""
     try:
-        return [i for i in json.loads(get(LIVE)) if i.get("kind") == "meme" and i["topic"] == topic]
+        return [i for i in json.loads(get(LIVE))["items"] if i.get("kind") == "meme" and i["topic"] == topic]
     except Exception:
         return []
 
 
-def extra_topics():
-    """Topics listed in topics.txt, using the built-in spelling where one exists."""
-    known = {t.lower(): t for t in [*STEAM, *YOUTUBE, *MEMES, *WIKIS]}
+def read_topics():
+    """Topics from topics.txt, using the built-in spelling where one exists."""
+    known = {t.lower(): t for t in [*STEAM, *YOUTUBE, *WIKIS]}
     with open("topics.txt") as f:
         lines = [x.strip() for x in f if x.strip() and not x.startswith("#")]
-    return [known.get(x.lower(), x) for x in lines]
+    return list({x.lower(): known.get(x.lower(), x) for x in lines}.values())
 
 
-items = []
-for fn, table in ((steam, STEAM), (youtube, YOUTUBE)):
-    for topic, key in table.items():
-        try:
-            got = list(fn(topic, key))
-            items += got
-            print(topic, len(got))
-        except Exception as err:
-            print(f"::warning::{topic} failed: {err}")
-extras = [t for t in extra_topics() if t not in MEMES]
-for t in extras:
-    MEMES[t] = t.lower() + " memes"
-for topic, tag in MEMES.items():
+def plain(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def steam_id(topic):
+    """A game on Steam with exactly this name, so added games get official news."""
+    if topic in STEAM:
+        return STEAM[topic]
+    query = urllib.parse.urlencode({"term": topic, "cc": "us", "l": "en"})
+    for game in json.loads(get("https://store.steampowered.com/api/storesearch/?" + query))["items"]:
+        if plain(game["name"]) == plain(topic):
+            return game["id"]
+
+
+def collect(topic, kind, fetch):
     try:
-        got = list(memes(topic, tag))
-        print(topic, "memes", len(got))
+        got = list(fetch())
+        print(topic, kind, len(got))
+        return got
     except Exception as err:
-        got = previous(topic)
-        print(f"::warning::{topic} memes failed: {err}")
-    items += got
-for topic in dict.fromkeys([*STEAM, *YOUTUBE, *extras]):
-    got = deep(topic)
-    print(topic, "deep", len(got))
-    items += got
-if not items:
+        print(f"::warning::{topic} {kind} failed: {err}")
+        return previous(topic) if kind == "memes" else []
+
+
+topics = read_topics()
+items = []
+for topic in topics:
+    try:
+        appid = steam_id(topic)
+    except Exception as err:
+        appid = None
+        print(f"::warning::{topic} Steam lookup failed: {err}")
+    if appid:
+        items += collect(topic, "news", lambda: steam(topic, appid))
+    if topic in YOUTUBE:
+        items += collect(topic, "videos", lambda: youtube(topic, YOUTUBE[topic]))
+    items += collect(topic, "memes", lambda: memes(topic, topic.lower() + " memes"))
+    items += collect(topic, "deep", lambda: deep(topic))
+if topics and not items:
     sys.exit("Nothing came through, keeping the last published feed.")
 items.sort(key=lambda i: i["time"], reverse=True)
 with open("site/feed.json", "w") as f:
-    json.dump(items, f)
+    json.dump({"topics": topics, "items": items}, f)
