@@ -38,8 +38,11 @@ jobs:
           url=https://interest-me.${{ steps.sub.outputs.name }}.workers.dev
           echo "WORKER_URL $url"
           sleep 15
-          for t in Warframe "Star Wars" Halo Hollow%20Knight; do
+          for t in Warframe "Star Wars" Halo "Hollow Knight"; do
             echo "== $t"
-            curl -s -H "Origin: https://lordofthstrings.github.io" "$url/?topic=${t// /%20}" \
-              | jq -c '{n: (.items|length), missing, kinds: (.items|group_by(.kind // "news")|map({(.[0].kind // "news"): length})|add)}'
+            curl -sS -m 60 -w '\nHTTP %{http_code}\n' -H "Origin: https://lordofthstrings.github.io" \
+              "$url/?topic=${t// /%20}" > out.txt 2>&1 || true
+            head -c 300 out.txt | head -3
+            tail -1 out.txt
+            head -n -1 out.txt | jq -c '{n: (.items|length), missing, kinds: (.items|group_by(.kind // "news")|map({(.[0].kind // "news"): length})|add)}' 2>&1 | head -3
           done
