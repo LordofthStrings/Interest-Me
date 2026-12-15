@@ -21,79 +21,55 @@ small,a,summary{color:var(--mute);font-size:14px}
 img,iframe{display:block;width:100%;border:0;border-radius:12px;margin:8px 0}
 iframe{aspect-ratio:16/9}
 .body{white-space:pre-line}
+#note{color:var(--mute);font-size:14px;margin:0 0 12px}
+#note button{font-size:14px;padding:4px 10px;margin-left:6px}
 </style>
 </head>
 <body>
 <div class="wrap">
-<form id="add"><input id="topic" placeholder="Add a topic" aria-label="Add a topic"><button>Add</button></form>
+<form id="add"><input id="topic" placeholder="Add a topic" aria-label="Add a topic" autocomplete="off"><button>Add</button></form>
 <nav id="tabs" aria-label="Topics"></nav>
 <p id="note" role="status" hidden></p>
-<article id="setup" hidden>
-<h2>One-time setup</h2>
-<p>This lets the app save your topic list, so added topics get everything.</p>
-<p><a href="https://github.com/settings/personal-access-tokens/new?name=Interest+Me&contents=write&expires_in=366" target="_blank" rel="noopener">1. Make your app's key on GitHub</a></p>
-<p>2. Under <b>Repository access</b>, pick <b>Only select repositories</b>, then <b>Interest-Me</b>.<br>3. Check that <b>Contents</b> says <b>Read and write</b>.<br>4. Tap <b>Generate token</b> and copy it.</p>
-<form id="keyform"><input id="key" type="password" placeholder="Paste it here" aria-label="Key" autocomplete="off"><button>Save</button></form>
-<p><small>It stays on this phone. Don't share it.</small></p>
-</article>
-<main id="feed"><p>Loading…</p></main>
-<p><button id="more" type="button">Show more</button> <button id="drop" type="button" hidden></button></p>
+<main id="feed"></main>
+<p><button id="more" type="button" hidden>Show more</button> <button id="drop" type="button" hidden></button></p>
 </div>
 <script>
-const API="https://api.github.com/repos/LordofthStrings/Interest-Me/contents/topics.txt";
-let items=[],wiki=[],topics=[],pick="Everything",shown=15,pending=null;
+const WORKER="https://interest-me.lordofthstrings.workers.dev";
+const DEFAULTS=["Warframe","Destiny","Marvel","Star Wars"];
 const $=id=>document.getElementById(id);
 const el=(tag,props={})=>Object.assign(document.createElement(tag),props);
-const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const unique=list=>list.filter((t,i)=>list.findIndex(u=>same(t,u))===i);
-const note=text=>{$("note").textContent=text;$("note").hidden=!text};
+const ok=f=>{try{return f()}catch{}};
+let topics=[],data={},pick="Everything",shown=15,armed=0;
 
-async function github(options={}){
-  const r=await fetch(API,{cache:"no-store",...options,headers:{Authorization:"Bearer "+store.get("key"),Accept:"application/vnd.github+json"}});
-  if(!r.ok)throw Object.assign(new Error("GitHub said "+r.status),{status:r.status});
-  return r.json();
-}
-const decode=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,"")),c=>c.charCodeAt(0)));
-const encode=t=>btoa(String.fromCharCode(...new TextEncoder().encode(t)));
-const lines=text=>unique(text.split("\n").map(x=>x.trim()).filter(x=>x&&!x.startsWith("#")));
+topics=ok(()=>{const t=JSON.parse(localStorage.topics2);if(Array.isArray(t))return t})
+  ||unique([...DEFAULTS,...(ok(()=>JSON.parse(localStorage.topics))||[]).filter(t=>typeof t==="string")]);
+const save=()=>ok(()=>localStorage.topics2=JSON.stringify(topics));
+const key=t=>t.toLowerCase();
 
-// Read the newest list, apply one change, save it. One save at a time.
-let queue=Promise.resolve();
-function change(edit){
-  return queue=queue.catch(()=>{}).then(async()=>{
-    const file=await github();
-    const next=unique(edit(lines(decode(file.content))));
-    await github({method:"PUT",body:JSON.stringify({message:"Update topics from the app",sha:file.sha,content:encode("# Your topics, one per line. The app edits this for you.\n"+next.join("\n")+"\n")})});
-    topics=next;
-  });
-}
+const byTime=(a,b)=>b.time-a.time;
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+const mix=lists=>{const out=[];for(let k=0;lists.some(l=>k<l.length);k++)lists.forEach(l=>{if(k<l.length)out.push(l[k])});return out};
 
-function problem(err){
-  if(err.status===401||err.status===403||err.status===404){
-    $("setup").hidden=false;
-    note("GitHub didn't accept the key. It may have expired or be missing a setting. Make a new one below.");
-  }else note("That didn't save. Check your connection and try again.");
-}
-
-async function save(edit){
-  if(!store.get("key")){pending=edit;$("setup").hidden=false;$("setup").scrollIntoView();return}
-  note("Saving…");
-  try{await change(edit);note("Saved. New cards show up in about 5 to 10 minutes. Come back and refresh.");draw()}
-  catch(err){pending=edit;problem(err)}
-}
-
-async function loadWiki(topic){
-  const base="https://en.wikipedia.org/w/api.php?format=json&origin=*&action=query&generator=search&gsrlimit=6&prop=extracts|info&inprop=url&exintro&explaintext&exlimit=6&gsrsearch="+encodeURIComponent(topic);
+async function load(t){
+  if(data[key(t)]&&data[key(t)].state!=="error")return;
+  data[key(t)]={state:"loading"};draw();
   try{
-    const d=await(await fetch(base)).json();
-    wiki.push(...Object.values(d.query?.pages||{}).filter(p=>p.extract).map(p=>({topic,title:p.title,text:p.extract.slice(0,600),link:p.fullurl})));
-  }catch{}
+    const r=await fetch(WORKER+"/?topic="+encodeURIComponent(t));
+    if(!r.ok)throw new Error(r.status);
+    const d=await r.json();
+    const deep=shuffle(d.items.filter(i=>i.kind==="deep"||i.kind==="wiki"));
+    data[key(t)]={state:"done",missing:d.missing,
+      memes:d.items.filter(i=>i.kind==="meme").sort(byTime),
+      news:d.items.filter(i=>!i.kind).sort(byTime),deep};
+  }catch{data[key(t)]={state:"error"}}
+  draw();
 }
 
 function card(i){
   const a=el("article");
-  const meta=i.kind==="meme"?"Meme by "+i.by+" on "+i.from:i.kind==="deep"?"Deep cut":i.time?new Date(i.time*1000).toLocaleDateString():"Wikipedia";
+  const meta=i.kind==="meme"?"Meme by "+i.by+" on "+i.from:i.kind==="deep"?"Deep cut":i.kind==="wiki"?"Wikipedia":new Date(i.time*1000).toLocaleDateString();
   a.append(el("small",{textContent:i.topic+" · "+meta}),el("h2",{textContent:i.title,hidden:!i.title}));
   if(i.image){
     const img=el("img",{referrerPolicy:"no-referrer",src:i.image,alt:"",loading:"lazy"});img.onerror=()=>img.remove();a.append(img);
@@ -110,70 +86,70 @@ function card(i){
   return a;
 }
 
+function status(scope){
+  const note=$("note");note.replaceChildren();
+  const states=scope.map(t=>data[key(t)]?.state);
+  const lines=[];
+  if(states.includes("loading"))lines.push(scope.length>1?"Loading your topics…":"Loading "+scope[0]+"…");
+  const bad=scope.filter(t=>data[key(t)]?.state==="error");
+  if(bad.length){
+    const retry=el("button",{textContent:"Try again",type:"button"});
+    retry.onclick=()=>bad.forEach(load);
+    note.append("Couldn't load "+bad.join(", ")+". ",retry);
+  }
+  if(scope.length===1&&states[0]==="done"){
+    const d=data[key(scope[0])],t=scope[0],parts=[];
+    if(d.missing.includes("news"))parts.push("official news");
+    if(d.missing.includes("memes"))parts.push("memes");
+    if(d.missing.includes("deep"))parts.push(d.deep.length?"fan-wiki deep cuts (showing Wikipedia instead)":"deep cuts");
+    if(parts.length)lines.push("Couldn't find "+parts.join(" or ")+" for "+t+".");
+  }
+  if(lines.length)note.append((bad.length?" ":"")+lines.join(" "));
+  note.hidden=!note.childNodes.length;
+}
+
 function draw(){
   if(pick!=="Everything"&&!topics.some(t=>same(t,pick)))pick="Everything";
   $("tabs").replaceChildren(...["Everything",...topics].map(n=>{
     const b=el("button",{textContent:n,type:"button"});b.setAttribute("aria-pressed",n===pick);
-    b.onclick=()=>{pick=n;shown=15;draw();scrollTo(0,0)};return b;
+    b.onclick=()=>{pick=n;shown=15;armed=0;draw();scrollTo(0,0)};return b;
   }));
-  // take turns: meme, news, meme, deep cut
-  const want=i=>topics.some(t=>same(t,i.topic))&&(pick==="Everything"||same(i.topic,pick));
-  const m=items.filter(i=>i.kind==="meme"&&want(i)),n=items.filter(i=>!i.kind&&want(i)),w=[...items.filter(i=>i.kind==="deep"&&want(i)).sort(()=>Math.random()-.5),...wiki.filter(want)];
+  const scope=pick==="Everything"?topics:topics.filter(t=>same(t,pick));
+  const done=scope.map(t=>data[key(t)]).filter(d=>d?.state==="done");
+  const m=mix(done.map(d=>d.memes)),n=mix(done.map(d=>d.news)),w=mix(done.map(d=>d.deep));
   const list=[];
+  // take turns: meme, news, meme, deep cut
   for(let k=0;k<Math.max(m.length,n.length*2,w.length*2);k++){
     if(m[k])list.push(m[k]);
     const other=k%2?w[(k-1)/2]:n[k/2];
     if(other)list.push(other);
   }
-  $("feed").replaceChildren(...(list.length?list.slice(0,shown).map(card):[el("p",{textContent:topics.length?"Nothing here yet. A new topic takes about 5 to 10 minutes.":"No topics. Add one above."})]));
+  status(scope);
+  const busy=scope.some(t=>!data[key(t)]||data[key(t)].state==="loading");
+  $("feed").replaceChildren(...(list.length?list.slice(0,shown).map(card):
+    busy?[]:[el("p",{textContent:topics.length?"Nothing to show yet.":"No topics yet. Add one above."})]));
   $("more").hidden=list.length<=shown;
   $("drop").hidden=pick==="Everything";
-  $("drop").textContent="Remove "+pick;
+  $("drop").textContent=(armed?"Tap again to remove ":"Remove ")+pick;
 }
 
-// Topics with no collected deep cuts get a few Wikipedia cards.
-async function fillWiki(){
-  const need=topics.filter(t=>!items.some(i=>i.kind==="deep"&&same(i.topic,t))&&!wiki.some(i=>same(i.topic,t)));
-  await Promise.all(need.map(loadWiki));
-  draw();
-}
-
-// Topics added in the older version lived only on this phone. Move them into the list.
-async function moveOld(){
-  let old=[];try{old=JSON.parse(store.get("topics"))||[]}catch{}
-  if(!store.get("key"))return;
-  await change(list=>[...list,...old]);
-  store.del("topics");
-}
-
-$("add").onsubmit=async e=>{
-  e.preventDefault();const t=$("topic").value.replace(/^#+/,"").trim();if(!t)return;
-  $("topic").value="";await save(list=>[...list,t]);
-  const found=topics.find(x=>same(x,t));if(found){pick=found;shown=15;draw();fillWiki()}
+$("add").onsubmit=e=>{
+  e.preventDefault();
+  const t=$("topic").value.replace(/^#+/,"").trim().slice(0,60);if(!t)return;
+  $("topic").value="";
+  const had=topics.find(x=>same(x,t));
+  if(!had){topics.push(t);save()}
+  pick=had||t;shown=15;armed=0;draw();load(pick);
 };
-$("drop").onclick=()=>{const gone=pick;if(confirm("Remove "+gone+"?"))save(list=>list.filter(t=>!same(t,gone)))};
+$("drop").onclick=()=>{
+  if(!armed){armed=setTimeout(()=>{armed=0;draw()},4000);draw();return}
+  clearTimeout(armed);armed=0;
+  topics=topics.filter(t=>!same(t,pick));delete data[key(pick)];save();pick="Everything";draw();
+};
 $("more").onclick=()=>{shown+=15;draw()};
-$("keyform").onsubmit=async e=>{
-  e.preventDefault();const k=$("key").value.trim();if(!k)return;
-  store.set("key",k);note("Checking…");
-  try{
-    await moveOld();
-    if(pending){await change(pending);pending=null}
-    $("key").value="";$("setup").hidden=true;note("Connected. New topics take about 5 to 10 minutes to fill in.");draw();fillWiki();
-  }catch(err){store.del("key");problem(err)}
-};
 
-(async()=>{
-  try{const d=await(await fetch("feed.json",{cache:"no-store"})).json();items=d.items;topics=d.topics}catch{note("Couldn't load the feed. Try refreshing.")}
-  let old=[];try{old=JSON.parse(store.get("topics"))||[]}catch{}
-  if(store.get("key")){
-    try{await moveOld();topics=lines(decode((await github()).content))}catch(err){problem(err)}
-  }else{
-    topics=unique([...topics,...old]);
-    $("setup").hidden=false;
-  }
-  draw();fillWiki();
-})();
+draw();
+topics.forEach(load);
 </script>
 </body>
 </html>
